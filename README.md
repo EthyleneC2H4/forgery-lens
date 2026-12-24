@@ -1,6 +1,20 @@
-# Forgery Lens — Image Forgery Detection & Localization
+# Forgery Lens
 
-A web-based image forgery detection system combining four complementary models: a supervised DINOv2+CNN detector, FakeShield (ICLR 2025), and two training-free baselines (RIGID, WaRPAD). Supports pixel-level forgery localization and natural language explanation for document-scene images.
+Detect possible edits in a document image and inspect the regions a model highlights. This DCIC project connects a React interface to a FastAPI task queue and a separate GPU inference service.
+
+## Follow one image
+
+1. Submit a JPEG or PNG with a model choice to [`POST /api/submit`](backend/main.py). The service returns a task ID.
+2. [The client](frontend/src/api.js) polls `GET /api/status/{task_id}` while inference runs.
+3. [The result panel](frontend/src/components/ResultPanel.jsx) shows the prediction and any available overlay, mask or explanation. DINOv2 + CNN and FakeShield support localization. RIGID and WaRPAD provide detection baselines.
+
+```mermaid
+flowchart LR
+    A[Image] --> B[Task queue]
+    B --> C[GPU inference]
+    C --> D[Prediction]
+    C --> E[Mask if available]
+```
 
 ## Features
 
