@@ -1,111 +1,56 @@
+<div align="center">
+
 # Forgery Lens
 
-Detect possible edits in a document image and inspect the regions a model highlights. This DCIC project connects a React interface to a FastAPI task queue and a separate GPU inference service.
+**Inspect a document image for suspected edits.** Choose a detector, follow the queued request and inspect the localization mask when the model provides one.
 
-## Follow one image
+[Model guide](#choose-a-model) · [Run locally](#run-locally) · [Configuration](docs/guide.md) · [API](backend/main.py)
 
-1. Submit a JPEG or PNG with a model choice to [`POST /api/submit`](backend/main.py). The service returns a task ID.
-2. [The client](frontend/src/api.js) polls `GET /api/status/{task_id}` while inference runs.
-3. [The result panel](frontend/src/components/ResultPanel.jsx) shows the prediction and any available overlay, mask or explanation. DINOv2 + CNN and FakeShield support localization. RIGID and WaRPAD provide detection baselines.
+</div>
+
+## From image to prediction
 
 ```mermaid
 flowchart LR
-    A[Image] --> B[Task queue]
-    B --> C[GPU inference]
+    A[React upload] --> B[FastAPI queue]
+    B --> C[Inference service]
     C --> D[Prediction]
-    C --> E[Mask if available]
+    C --> E[Optional mask]
 ```
 
-## Features
+The [frontend](frontend/src/api.js) submits an image and polls for its task ID. The [result panel](frontend/src/components/ResultPanel.jsx) combines the returned label with any available explanation or overlay. Treat the result as a lead for review.
 
-- **Four detection models** selectable at runtime
-- **Pixel-level mask** output for forgery localization (DINO+CNN, FakeShield)
-- **Natural language explanation** of tampered regions
-- Async inference queue with live progress tracking
-- Three-tier architecture: React frontend → FastAPI backend → GPU inference service
+## Choose a model
 
-## Models
+| Adapter | Output | Explanation |
+| --- | --- | --- |
+| [DINOv2 + CNN](inference/models/dino_cnn.py) | Classification and pixel mask | Template |
+| [FakeShield](inference/models/fakeshield.py) | Classification and SAM mask | Generated text |
+| [RIGID](inference/models/rigid.py) | Classification | Template |
+| [WaRPAD](inference/models/warpad.py) | Classification | Template |
 
-| Model | Type | Localization | Explanation |
-|-------|------|--------------|-------------|
-| DINO+CNN | Supervised (DINOv2-Large + CNN decoder) | Pixel-level mask | Template-based |
-| FakeShield | MLLM — DTE-FDM + MFLM (ICLR 2025) | SAM pixel-level mask | Free-form text |
-| RIGID | Training-free (DINOv2 CLS cosine similarity) | None | Template-based |
-| WaRPAD | Training-free (wavelet patch perturbation) | None | Template-based |
+## Run locally
 
-## Architecture
-
-```
-frontend/     React + Vite   — upload, model selector, result panel
-backend/      FastAPI        — serial task queue, proxies to inference
-inference/    FastAPI        — GPU model endpoints (one per model)
-```
-
-The inference service is designed to run on a GPU host; the backend communicates with it over a configurable URL.
-
-## Getting Started
-
-### Prerequisites
-
-- Node.js 18+, Python 3.10+
-- GPU host with CUDA for inference (CPU fallback available for RIGID/WaRPAD)
-
-### 1. Inference service
+Start with the API on Python 3.10+. This checks that the service responds before you prepare model weights or a GPU host.
 
 ```bash
-cd inference
-pip install -r requirements.txt
-uvicorn main:app --host 0.0.0.0 --port 8081
+git clone https://github.com/EthyleneC2H4/forgery-lens.git
+cd forgery-lens/backend
+python -m pip install -r requirements.txt
+python -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
-### 2. Backend
-
-```bash
-cd backend
-pip install -r requirements.txt
-uvicorn main:app --port 8000 --reload
+```console
+$ curl http://127.0.0.1:8000/api/health
+{"status":"ok"}
 ```
 
-Set environment variables as needed (see below).
+The health response covers the API only. To process images, follow the [three-service setup](docs/guide.md#getting-started). Update the machine-specific paths in [inference/config.py](inference/config.py) first.
 
-### 3. Frontend
+| Component | Default address | Notes |
+| --- | --- | --- |
+| Web UI | `localhost:5173` | [Vite](frontend/vite.config.js) proxies API requests to the backend. |
+| Backend | `localhost:8000` | `POST /api/submit` accepts `file` and `model`. The upload limit is 20 MiB. |
+| Inference | `localhost:8081` | [Model server](inference/main.py) runs separately from the UI and backend. |
 
-```bash
-cd frontend
-npm install
-npm run dev        # http://localhost:5173
-```
-
-### Docker (production)
-
-```bash
-docker compose up --build -d   # http://localhost:80
-```
-
-## Configuration
-
-### Backend
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `INFERENCE_URL` | `http://localhost:8081` | Inference service base URL |
-| `TASK_TIMEOUT` | `300` | Inference timeout (seconds) |
-| `CORS_ORIGINS` | `http://localhost:5173` | Allowed frontend origins |
-
-### Inference
-
-| Variable | Description |
-|----------|-------------|
-| `DTE_PYTHON` | Python executable with `transformers==4.37.2` (FakeShield DTE-FDM stage) |
-| `MFLM_PYTHON` | Python executable with `transformers==4.28.0` (FakeShield MFLM stage) |
-
-## API
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `POST` | `/api/submit` | Submit image + model, returns `task_id` |
-| `GET` | `/api/status/{task_id}` | Poll task status and result |
-
-## License
-
-MIT
+[DCIC project setup](docs/guide.md) · [Task queue](backend/task_queue.py) · [License note](docs/guide.md#license-note)
